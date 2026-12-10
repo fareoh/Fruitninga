@@ -1,0 +1,2380 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>水果人鍺 - 3D 暗夜盲探迷宮冒險</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Noto Sans TC', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: radial-gradient(circle at 50% 10%, #0e2a25 0%, #07131a 60%, #03080d 100%);
+            color: #e6f4f0;
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+
+        /* 遊戲畫布外框與發光效果 */
+        .game-canvas-wrapper {
+            box-shadow: 0 0 42px rgba(16, 185, 129, 0.16), inset 0 0 28px rgba(0, 0, 0, 0.92);
+            border: 2px solid rgba(52, 211, 153, 0.3);
+            background-color: #03070b;
+        }
+
+        /* 踩到水果刀畫面微震動畫 */
+        @keyframes screenShake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            15% { transform: translate(-8px, -6px) rotate(-1deg); }
+            30% { transform: translate(8px, 5px) rotate(1deg); }
+            45% { transform: translate(-6px, 6px) rotate(-0.6deg); }
+            60% { transform: translate(6px, -4px) rotate(0.6deg); }
+            75% { transform: translate(-3px, 2px) rotate(0deg); }
+        }
+
+        .shake-effect {
+            animation: screenShake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        /* 按鈕立體與發光效果 */
+        .btn-glow {
+            transition: all 0.16s ease;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        }
+        .btn-glow:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+        }
+        .btn-glow:active:not(:disabled) {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        /* 虛擬方向鍵觸控與按下視覺回饋 */
+        .dpad-btn {
+            background: linear-gradient(145deg, #14322c, #0a1b18);
+            border: 1px solid rgba(52, 211, 153, 0.35);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+            transition: transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease;
+        }
+        .dpad-btn:active, .dpad-btn.active-key {
+            background: linear-gradient(145deg, #10b981, #059669);
+            color: #ffffff;
+            transform: scale(0.91);
+            box-shadow: 0 0 18px rgba(16, 185, 129, 0.75);
+        }
+
+        /* 道具欄按鈕 */
+        .item-slot {
+            background: rgba(12, 31, 28, 0.92);
+            border: 1px solid rgba(52, 211, 153, 0.28);
+            transition: all 0.18s ease;
+        }
+        .item-slot:hover:not(:disabled) {
+            border-color: #34d399;
+            background: rgba(20, 54, 46, 0.96);
+            transform: translateY(-2px);
+        }
+        .item-slot:active:not(:disabled) {
+            transform: scale(0.95);
+        }
+
+        /* 遮罩層完全隱藏保護 */
+        .overlay-hidden {
+            display: none !important;
+            pointer-events: none !important;
+        }
+
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #061016;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e4d40;
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- 頂部精簡狀態列 (HUD) -->
+    <header class="w-full max-w-5xl bg-slate-900/90 backdrop-blur-md border border-emerald-500/30 rounded-2xl p-2.5 sm:p-3.5 shadow-xl mb-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- 標題、關卡、水果等級與計時 -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-700/30 border border-emerald-400/35 flex items-center justify-center text-2xl shadow-inner" id="headerFruitIcon">
+                    🍎
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-xl font-black tracking-wide text-emerald-300 leading-tight">水果人鍺</h1>
+                        <span class="bg-slate-800/90 border border-slate-600/60 px-2 py-0.5 rounded-md text-xs font-bold text-cyan-300" id="hudTimer">⏱️ 0s</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 text-xs text-slate-300 mt-1">
+                        <span class="bg-emerald-950/90 border border-emerald-500/35 px-2 py-0.5 rounded-md font-bold text-emerald-400" id="hudLevel">第 1 關 (11×11)</span>
+                        <span class="bg-amber-950/85 border border-amber-500/35 px-2 py-0.5 rounded-md font-bold text-amber-300" id="hudFruitLv">Lv.1 (×1.0)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 本局即時分數與持有總積分 -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="bg-slate-950/90 border border-slate-700/80 rounded-xl px-3 py-1 text-center">
+                    <div class="text-[10px] text-slate-400">本局即時分數</div>
+                    <div class="text-sm sm:text-base font-extrabold text-white" id="hudScore">0</div>
+                </div>
+                <div class="bg-amber-950/50 border border-amber-500/40 rounded-xl px-3 py-1 text-center">
+                    <div class="text-[10px] text-amber-300/90">持有總積分</div>
+                    <div class="text-sm sm:text-base font-extrabold text-amber-400 flex items-center justify-center gap-1">
+                        <span>🪙</span><span id="hudTotalPoints">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 功能按鈕群 -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button id="shopBtn" type="button" class="btn-glow bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm px-3 py-2 rounded-xl flex items-center gap-1.5">
+                    <span>🏪</span><span>商店 / 外觀</span>
+                </button>
+                <button id="restartBtn" type="button" title="重新開始本關" class="btn-glow bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-200 font-bold text-xs sm:text-sm px-2.5 py-2 rounded-xl flex items-center gap-1">
+                    <span>🔄</span><span class="hidden md:inline">重新開始</span>
+                </button>
+                <button id="muteBtn" type="button" title="音效開關" class="btn-glow bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-200 font-bold text-xs sm:text-sm p-2 rounded-xl">
+                    🔊
+                </button>
+            </div>
+        </div>
+
+        <!-- 主動效果與外觀被動狀態列 -->
+        <div id="activeBuffsBar" class="flex flex-wrap items-center gap-1.5 mt-2 pt-2 border-t border-slate-800/80 text-xs min-h-[26px]">
+            <span class="text-slate-500 text-[11px]">狀態與外觀：</span>
+            <span class="text-emerald-300/85 text-[11px]">🍎 經典清脆果汁香氣（無額外加成）</span>
+        </div>
+    </header>
+
+    <!-- 主遊戲區：左側迷宮畫布與右側控制盤緊鄰並排 -->
+    <main class="flex-1 w-full max-w-5xl flex flex-row items-center justify-center gap-2 sm:gap-5 my-1 overflow-x-auto">
+        
+        <!-- 左側：迷宮主畫布區 -->
+        <div id="canvasContainer" class="game-canvas-wrapper relative w-[56vw] min-w-[220px] max-w-[480px] aspect-square rounded-2xl overflow-hidden flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing">
+            <canvas id="gameCanvas" width="480" height="480" class="w-full h-full block"></canvas>
+            <!-- 透明 2D 飄字疊加層（清晰顯示得分與扣分文字） -->
+            <canvas id="hudOverlayCanvas" width="480" height="480" class="pointer-events-none absolute inset-0 w-full h-full block z-10"></canvas>
+
+            <!-- 頂部浮動提示訊息 (Toast) -->
+            <div id="toastMessage" class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-emerald-400/60 text-emerald-200 text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-full shadow-lg opacity-0 transition-opacity duration-300 whitespace-nowrap z-20">
+                提示訊息
+            </div>
+
+            <!-- 3D 視角控制提示與重置按鈕 -->
+            <div class="absolute bottom-2 right-2 z-20 flex items-center gap-1.5">
+                <span class="hidden sm:inline-block pointer-events-none bg-slate-950/75 border border-slate-700/70 text-slate-300 text-[10px] px-2 py-1 rounded-lg">🖱️ 拖曳旋轉 3D 視角</span>
+                <button id="resetCamBtn" type="button" title="重置 3D 視角" class="bg-slate-900/85 hover:bg-slate-800 border border-emerald-500/40 text-emerald-300 text-[10px] sm:text-xs font-bold px-2 py-1 rounded-lg shadow transition">
+                    🎥 重置視角
+                </button>
+            </div>
+        </div>
+
+        <!-- 右側：緊鄰迷宮的方向移動控制盤與道具快捷欄 -->
+        <aside class="bg-slate-900/85 backdrop-blur-md border border-emerald-500/30 rounded-2xl p-2.5 sm:p-4 flex flex-col items-center justify-between gap-3 shadow-xl shrink-0">
+            <!-- 十字方向鍵盤 -->
+            <div class="flex flex-col items-center">
+                <span class="text-[10px] sm:text-xs font-bold text-emerald-300/80 mb-1.5 tracking-wider">移動控制</span>
+                <div class="grid grid-cols-3 gap-1.5 sm:gap-2">
+                    <div></div>
+                    <button id="dpadUp" type="button" aria-label="向上移動" class="dpad-btn w-11 h-11 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center text-emerald-200 text-lg sm:text-2xl font-black">
+                        ▲
+                    </button>
+                    <div></div>
+
+                    <button id="dpadLeft" type="button" aria-label="向左移動" class="dpad-btn w-11 h-11 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center text-emerald-200 text-lg sm:text-2xl font-black">
+                        ◀
+                    </button>
+                    <div class="w-11 h-11 sm:w-14 sm:h-14 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-center text-base sm:text-xl">
+                        🧭
+                    </div>
+                    <button id="dpadRight" type="button" aria-label="向右移動" class="dpad-btn w-11 h-11 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center text-emerald-200 text-lg sm:text-2xl font-black">
+                        ▶
+                    </button>
+
+                    <div></div>
+                    <button id="dpadDown" type="button" aria-label="向下移動" class="dpad-btn w-11 h-11 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center text-emerald-200 text-lg sm:text-2xl font-black">
+                        ▼
+                    </button>
+                    <div></div>
+                </div>
+                <span class="text-[10px] text-slate-400 mt-1.5 hidden sm:inline">支援 WASD / 方向鍵長按</span>
+            </div>
+
+            <!-- 隨身輔助道具快捷欄 (1~4) -->
+            <div class="w-full pt-2 border-t border-slate-800/90">
+                <div class="text-[10px] sm:text-xs font-bold text-amber-300/85 text-center mb-1.5">🎒 隨身道具 (1~4)</div>
+                <div id="quickItemBar" class="grid grid-cols-2 gap-1.5 sm:gap-2 w-full">
+                    <!-- 由 JS 動態渲染 -->
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- 底部提示列 -->
+    <footer class="w-full max-w-5xl text-center text-[11px] text-slate-400 py-1">
+        <span>💡 盲探規則：肥料 🌱 與水果刀 🔪 在踩上去前完全隱形；每關保證至少一條無陷阱安全路線！</span>
+    </footer>
+
+    <!-- ==================== 過關全圖揭曉底部橫幅 (#mapRevealBanner) ==================== -->
+    <div id="mapRevealBanner" class="overlay-hidden fixed bottom-3 left-1/2 -translate-x-1/2 w-[94%] max-w-2xl bg-slate-900/95 backdrop-blur-md border-2 border-emerald-400/70 rounded-2xl px-4 py-3 shadow-2xl z-30 flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-0.5">
+            <div class="text-sm sm:text-base font-black text-emerald-300 flex items-center gap-1.5">
+                <span>🗺️ 全迷宮地圖已揭曉！</span>
+            </div>
+            <p class="text-xs text-slate-300">
+                <span class="text-amber-300 font-bold">金色虛線</span> 為無陷阱安全路徑，可拖曳旋轉 3D 視角檢視
+            </p>
+        </div>
+        <button id="continueToVictoryBtn" type="button" class="btn-glow bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm px-5 py-2.5 rounded-xl shrink-0">
+            繼續結算 ➡️
+        </button>
+    </div>
+
+    <!-- ==================== 遮罩彈窗 1：開始遊戲與規則說明 (#startOverlay) ==================== -->
+    <div id="startOverlay" class="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-40">
+        <div class="bg-slate-900 border-2 border-emerald-500/50 rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl text-center space-y-4">
+            <div class="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-emerald-500/25 to-teal-700/30 border border-emerald-400/40 flex items-center justify-center text-5xl shadow-lg" id="introFruitEmoji">
+                🍎
+            </div>
+            <div>
+                <h2 class="text-2xl sm:text-3xl font-black text-emerald-300 tracking-wide">水果人鍺</h2>
+                <p class="text-xs sm:text-sm text-slate-300 mt-1">3D 暗夜盲探迷宮冒險</p>
+            </div>
+
+            <div class="bg-slate-950/85 border border-slate-800 rounded-2xl p-3.5 text-left text-xs sm:text-sm space-y-2 text-slate-300">
+                <div class="flex items-start gap-2">
+                    <span>🌑</span>
+                    <span><strong class="text-emerald-300">暗夜盲探：</strong>迷宮牆壁平時隱藏在黑暗中，撞牆時會發出聲波照亮輪廓。</span>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span>🌱</span>
+                    <span><strong class="text-lime-300">隱藏肥料：</strong>踩上去才現形！大幅加分並讓水果成長升級（提升結算倍率）。</span>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span>🔪</span>
+                    <span><strong class="text-rose-300">隱藏水果刀：</strong>踩上去才現形！會扣除分數與等級（每關保證至少一條無陷阱安全路線）。</span>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span>🧺</span>
+                    <span><strong class="text-amber-300">走出迷宮：</strong>抵達果籃後先全圖揭曉，結算積分可購買道具與解鎖 8 款水果外觀！</span>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button id="startBtn" type="button" class="btn-glow flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-base py-3 rounded-2xl">
+                    🚀 開始盲探冒險
+                </button>
+                <button id="introShopBtn" type="button" class="btn-glow bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 font-bold text-sm px-4 py-3 rounded-2xl">
+                    🏪 商店 / 衣櫥
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 遮罩彈窗 2：過關結算視窗 (#victoryOverlay) ==================== -->
+    <div id="victoryOverlay" class="overlay-hidden fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-40">
+        <div class="bg-slate-900 border-2 border-amber-400/60 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
+            <div class="text-center">
+                <div class="text-4xl mb-1">🎉🧺🎉</div>
+                <h2 id="victoryTitle" class="text-xl sm:text-2xl font-black text-amber-300">第 1 關 盲探成功！</h2>
+                <p class="text-xs text-slate-400 mt-0.5">本局表現已轉換為可自由使用的積分</p>
+            </div>
+
+            <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs sm:text-sm">
+                <div class="flex justify-between text-slate-300">
+                    <span>基礎通關獎勵</span>
+                    <span id="statBaseScore" class="font-bold text-white">+300</span>
+                </div>
+                <div class="flex justify-between text-lime-300">
+                    <span>採集肥料 (<span id="statFertCount">0</span> 顆)</span>
+                    <span id="statFertScore" class="font-bold">+0</span>
+                </div>
+                <div class="flex justify-between text-rose-300">
+                    <span>誤觸水果刀 (<span id="statKnifeCount">0</span> 次)</span>
+                    <span id="statKnifeScore" class="font-bold">0</span>
+                </div>
+                <div class="flex justify-between text-amber-300">
+                    <span>水果成長加成 (<span id="statFinalLv">Lv.1</span>)</span>
+                    <span id="statLevelBonus" class="font-bold">+0</span>
+                </div>
+                <div class="flex justify-between text-cyan-300">
+                    <span>速通時間獎勵 (<span id="statClearTime">0</span>s)</span>
+                    <span id="statTimeBonus" class="font-bold">+0</span>
+                </div>
+                <div class="border-t border-slate-800 pt-2 flex justify-between items-center text-base font-black">
+                    <span class="text-emerald-300">本局獲得積分</span>
+                    <span id="statRoundTotal" class="text-amber-400">+0 積分</span>
+                </div>
+                <div class="flex justify-between items-center text-xs text-slate-400">
+                    <span>目前持有總積分</span>
+                    <span class="font-bold text-amber-300">🪙 <span id="statNewTotalPoints">0</span></span>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button id="nextLevelBtn" type="button" class="btn-glow flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm sm:text-base py-3 rounded-2xl">
+                    ➡️ 挑戰下一關
+                </button>
+                <button id="victoryShopBtn" type="button" class="btn-glow bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm px-4 py-3 rounded-2xl">
+                    🏪 商店 / 外觀
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 遮罩彈窗 3：積分商店 & 水果外觀衣櫥 (#shopOverlay) ==================== -->
+    <div id="shopOverlay" class="overlay-hidden fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-50">
+        <div class="bg-slate-900 border-2 border-amber-500/50 rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            
+            <!-- 商店標題列 -->
+            <div class="p-4 sm:p-5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl">🏪</span>
+                    <div>
+                        <h2 class="text-lg sm:text-xl font-black text-amber-300">積分商店 & 水果外觀衣櫥</h2>
+                        <p class="text-xs text-slate-400">購買輔助盲探道具，或花費積分永久解鎖水果外觀</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <div class="bg-amber-950/60 border border-amber-500/40 px-3 py-1.5 rounded-xl text-right">
+                        <div class="text-[10px] text-amber-300/85">持有積分</div>
+                        <div class="text-sm sm:text-base font-black text-amber-400">🪙 <span id="shopPointsDisplay">0</span></div>
+                    </div>
+                    <button id="closeShopBtn" type="button" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold flex items-center justify-center">✕</button>
+                </div>
+            </div>
+
+            <!-- 分頁切換標籤 -->
+            <div class="grid grid-cols-2 bg-slate-950/70 p-1.5 gap-1.5 border-b border-slate-800">
+                <button id="tabItems" type="button" class="py-2.5 rounded-xl font-bold text-sm bg-emerald-600 text-white shadow transition">
+                    🎒 輔助道具商店
+                </button>
+                <button id="tabSkins" type="button" class="py-2.5 rounded-xl font-bold text-sm bg-slate-800/70 text-slate-300 hover:bg-slate-800 transition">
+                    👗 水果外觀衣櫥 (8款)
+                </button>
+            </div>
+
+            <!-- 商店內容捲動區 -->
+            <div class="p-4 overflow-y-auto flex-1 space-y-3" id="shopContentArea">
+                <!-- 由 JS 動態渲染 -->
+            </div>
+
+            <!-- 商店底部列 -->
+            <div class="p-3 bg-slate-950/90 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400">
+                <span>💡 快捷鍵：1~4 使用對應道具，空白鍵快速啟動「2秒透視眼鏡」</span>
+                <button id="closeShopBottomBtn" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-1.5 rounded-xl">返回遊戲</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // -------------------- 1. 商店道具與 8 種水果外觀設定 --------------------
+    const ITEMS_CONFIG = [
+        {
+            id: 'glasses',
+            key: '1',
+            name: '2秒透視眼鏡',
+            icon: '🕶️',
+            price: 180,
+            desc: '使用後 2 秒內暫時顯現周圍隱藏的牆壁、肥料與水果刀。',
+            duration: 2000
+        },
+        {
+            id: 'shield',
+            key: '2',
+            name: '防切果皮盾',
+            icon: '🛡️',
+            price: 150,
+            desc: '主動啟用後獲得護盾，抵擋一次踩到水果刀的扣分與降級。',
+            duration: 0
+        },
+        {
+            id: 'spray',
+            key: '3',
+            name: '雙倍肥料濃縮液',
+            icon: '🧲',
+            price: 180,
+            desc: '本關接下來踩到的肥料獲得雙倍分數與雙倍等級成長！',
+            duration: 0
+        },
+        {
+            id: 'compass',
+            key: '4',
+            name: '果籃黃金羅盤',
+            icon: '🧭',
+            price: 120,
+            desc: '使用後 3 秒內在玩家周圍顯示指向終點果籃的金色箭頭。',
+            duration: 3000
+        }
+    ];
+
+    const SKINS_CONFIG = [
+        {
+            id: 'apple',
+            name: '紅蘋果',
+            emoji: '🍎',
+            price: 0,
+            color: '#ef4444',
+            glow: 'rgba(239, 68, 68, 0.55)',
+            trailColor: 'rgba(254, 202, 202, 0.35)',
+            passiveDesc: '經典清脆果汁香氣（無額外加成）',
+            passiveType: 'none',
+            passiveVal: 0
+        },
+        {
+            id: 'orange',
+            name: '甜橘子',
+            emoji: '🍊',
+            price: 150,
+            color: '#f97316',
+            glow: 'rgba(249, 115, 22, 0.58)',
+            trailColor: 'rgba(253, 186, 116, 0.38)',
+            passiveDesc: '被動：基礎通關分 +60',
+            passiveType: 'baseBonus',
+            passiveVal: 60
+        },
+        {
+            id: 'strawberry',
+            name: '草莓',
+            emoji: '🍓',
+            price: 300,
+            color: '#f43f5e',
+            glow: 'rgba(244, 63, 94, 0.6)',
+            trailColor: 'rgba(253, 164, 175, 0.42)',
+            passiveDesc: '被動：踩到肥料額外 +35 分',
+            passiveType: 'fertBonus',
+            passiveVal: 35
+        },
+        {
+            id: 'grape',
+            name: '紫葡萄',
+            emoji: '🍇',
+            price: 500,
+            color: '#a855f7',
+            glow: 'rgba(168, 85, 247, 0.62)',
+            trailColor: 'rgba(216, 180, 254, 0.42)',
+            passiveDesc: '被動：時間獎勵加成 +30%',
+            passiveType: 'timeMult',
+            passiveVal: 1.3
+        },
+        {
+            id: 'peach',
+            name: '水蜜桃',
+            emoji: '🍑',
+            price: 800,
+            color: '#fb7185',
+            glow: 'rgba(251, 113, 133, 0.65)',
+            trailColor: 'rgba(255, 228, 230, 0.45)',
+            passiveDesc: '被動：踩到水果刀扣分減輕 25 分（僅扣 75 分）',
+            passiveType: 'knifeReduce',
+            passiveVal: 25
+        },
+        {
+            id: 'pineapple',
+            name: '鳳梨',
+            emoji: '🍍',
+            price: 1200,
+            color: '#f59e0b',
+            glow: 'rgba(245, 158, 11, 0.68)',
+            trailColor: 'rgba(253, 224, 71, 0.48)',
+            passiveDesc: '被動：所有肥料得分額外 +30%',
+            passiveType: 'fertMult',
+            passiveVal: 1.3
+        },
+        {
+            id: 'watermelon',
+            name: '霸王大西瓜',
+            emoji: '🍉',
+            price: 1800,
+            color: '#10b981',
+            glow: 'rgba(16, 185, 129, 0.68)',
+            trailColor: 'rgba(110, 231, 183, 0.48)',
+            passiveDesc: '被動：開局自帶 Lv.2 體型與 +10% 等級倍率',
+            passiveType: 'startLv2',
+            passiveVal: 1
+        },
+        {
+            id: 'durian',
+            name: '傳說皇冠榴槤',
+            emoji: '👑',
+            price: 2500,
+            color: '#fbbf24',
+            glow: 'rgba(251, 191, 36, 0.85)',
+            trailColor: 'rgba(253, 224, 71, 0.65)',
+            passiveDesc: '被動：尖刺護甲（每關首刀減傷 50 分 + 結算總分 +15%）',
+            passiveType: 'royalCrown',
+            passiveVal: 1.15
+        }
+    ];
+
+    // -------------------- 2. 安全音效引擎 --------------------
+    class SoundEngine {
+        constructor() {
+            this.ctx = null;
+            this.muted = false;
+        }
+
+        init() {
+            try {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        this.ctx = new AudioCtx();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            } catch (e) {
+                // 忽略瀏覽器音訊限制
+            }
+        }
+
+        toggleMute() {
+            this.muted = !this.muted;
+            return this.muted;
+        }
+
+        playTone(freq, type, duration, vol = 0.14, slideTo = null) {
+            if (this.muted) return;
+            try {
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (slideTo) {
+                    osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+                }
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (e) {
+                // 靜默失敗
+            }
+        }
+
+        playStep() {
+            this.playTone(260, 'sine', 0.06, 0.07, 330);
+        }
+
+        playWallBump() {
+            this.playTone(125, 'triangle', 0.16, 0.18, 60);
+            setTimeout(() => this.playTone(460, 'sine', 0.09, 0.04, 410), 35);
+        }
+
+        playFertilizer() {
+            this.playTone(523.25, 'sine', 0.11, 0.15);
+            setTimeout(() => this.playTone(659.25, 'sine', 0.11, 0.15), 60);
+            setTimeout(() => this.playTone(783.99, 'triangle', 0.2, 0.17), 120);
+        }
+
+        playKnifeHit() {
+            this.playTone(950, 'sawtooth', 0.14, 0.18, 190);
+            setTimeout(() => this.playTone(115, 'sawtooth', 0.24, 0.2, 52), 45);
+        }
+
+        playShieldBlock() {
+            this.playTone(440, 'triangle', 0.12, 0.17, 880);
+            setTimeout(() => this.playTone(660, 'sine', 0.18, 0.14), 70);
+        }
+
+        playUseItem() {
+            this.playTone(420, 'sine', 0.11, 0.14, 740);
+        }
+
+        playBuy() {
+            this.playTone(587.33, 'sine', 0.1, 0.14);
+            setTimeout(() => this.playTone(880, 'triangle', 0.16, 0.16), 75);
+        }
+
+        playVictory() {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((freq, idx) => {
+                setTimeout(() => this.playTone(freq, 'triangle', 0.22, 0.16), idx * 95);
+            });
+        }
+    }
+
+    const sound = new SoundEngine();
+
+    // -------------------- 3. 遊戲存檔與狀態變數（純記憶體模式） --------------------
+    let saveData = {
+        totalPoints: 0,
+        highestLevel: 1,
+        inventory: {
+            glasses: 1,
+            shield: 1,
+            spray: 0,
+            compass: 0
+        },
+        unlockedSkins: ['apple'],
+        equippedSkin: 'apple'
+    };
+
+    function loadSaveData() {
+        // 單次遊玩記憶體狀態初始化
+    }
+
+    function persistSaveData() {
+        // 單次遊玩記憶體狀態更新
+    }
+
+    // 核心遊戲狀態：'START' | 'PLAYING' | 'MAP_REVEAL' | 'VICTORY'
+    let gameState = 'START';
+    let isPaused = true;
+    let currentLevel = 1;
+    let elapsedSeconds = 0;
+    let timerIntervalId = null;
+    let animationFrameId = null;
+    let currentShopTab = 'items';
+
+    let levelData = {
+        gridSize: 11,
+        grid: [],
+        visited: [],
+        wallReveals: [],
+        safePath: [],
+        player: {
+            x: 1,
+            y: 1,
+            visualX: 1,
+            visualY: 1,
+            dirX: 0,
+            dirY: 1,
+            fruitLv: 1,
+            bouncePhase: 0
+        },
+        exit: { x: 9, y: 9 },
+        fertilizers: [],
+        knives: [],
+        score: 0,
+        fertCollectedCount: 0,
+        fertTotalScore: 0,
+        knifeHitCount: 0,
+        knifeTotalPenalty: 0,
+        steps: 0,
+        durianArmorUsed: false,
+        buffs: {
+            shieldActive: false,
+            sprayActive: false,
+            glassesUntil: 0,
+            compassUntil: 0
+        },
+        sonarWaves: [],
+        slashEffects: [],
+        particles: [],
+        floatingTexts: []
+    };
+
+    // -------------------- 4. 迷宮生成演算法（保證至少一條無陷阱路徑） --------------------
+    function generateMaze(size) {
+        if (size % 2 === 0) size += 1;
+
+        const grid = Array.from({ length: size }, () => Array(size).fill(1));
+        const visited = Array.from({ length: size }, () => Array(size).fill(0));
+        const wallReveals = Array.from({ length: size }, () => Array(size).fill(0));
+
+        function carve(cx, cy) {
+            grid[cy][cx] = 0;
+            const dirs = [
+                [0, -2],
+                [2, 0],
+                [0, 2],
+                [-2, 0]
+            ].sort(() => Math.random() - 0.5);
+
+            for (const [dx, dy] of dirs) {
+                const nx = cx + dx;
+                const ny = cy + dy;
+                if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 1) {
+                    grid[cy + dy / 2][cx + dx / 2] = 0;
+                    carve(nx, ny);
+                }
+            }
+        }
+
+        carve(1, 1);
+
+        // 隨機打通約 6% 牆壁增加探索路線變化
+        for (let y = 2; y < size - 2; y += 2) {
+            for (let x = 2; x < size - 2; x += 2) {
+                if (grid[y][x] === 1 && Math.random() < 0.06) {
+                    grid[y][x] = 0;
+                }
+            }
+        }
+
+        // BFS 尋找離起點 (1,1) 最遠的通道作為終點果籃，並記錄父節點路徑
+        const queue = [{ x: 1, y: 1, dist: 0 }];
+        const distMap = Array.from({ length: size }, () => Array(size).fill(-1));
+        const parentMap = Array.from({ length: size }, () => Array(size).fill(null));
+        distMap[1][1] = 0;
+        let farthest = { x: size - 2, y: size - 2, dist: 0 };
+        const openCells = [];
+
+        while (queue.length > 0) {
+            const curr = queue.shift();
+            if (!(curr.x === 1 && curr.y === 1)) {
+                openCells.push({ x: curr.x, y: curr.y, dist: curr.dist });
+            }
+            if (curr.dist > farthest.dist) {
+                farthest = curr;
+            }
+            for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+                const nx = curr.x + dx;
+                const ny = curr.y + dy;
+                if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && grid[ny][nx] === 0 && distMap[ny][nx] === -1) {
+                    distMap[ny][nx] = curr.dist + 1;
+                    parentMap[ny][nx] = { x: curr.x, y: curr.y };
+                    queue.push({ x: nx, y: ny, dist: curr.dist + 1 });
+                }
+            }
+        }
+
+        const exitPos = { x: farthest.x, y: farthest.y };
+
+        // 回溯出從起點 (1,1) 到終點果籃的無陷阱安全路徑
+        const safePath = [];
+        const safePathSet = new Set();
+        let trace = { x: exitPos.x, y: exitPos.y };
+        while (trace) {
+            safePath.push({ x: trace.x, y: trace.y });
+            safePathSet.add(`${trace.x},${trace.y}`);
+            trace = parentMap[trace.y][trace.x];
+        }
+        safePath.reverse();
+
+        // 隨機配置隱藏的肥料與水果刀（水果刀嚴格避開 safePathSet，確保至少一條安全路線）
+        const fertCandidates = openCells.filter(c =>
+            !(c.x === exitPos.x && c.y === exitPos.y) &&
+            c.dist >= 2
+        ).sort(() => Math.random() - 0.5);
+
+        const fertCount = Math.min(Math.floor(size * 0.7), Math.floor(fertCandidates.length * 0.26));
+        const fertilizers = [];
+        const occupiedSet = new Set(['1,1', `${exitPos.x},${exitPos.y}`]);
+
+        for (let i = 0; i < fertCount && fertCandidates.length > 0; i++) {
+            const cell = fertCandidates.pop();
+            fertilizers.push({ x: cell.x, y: cell.y, collected: false, revealAnim: 0 });
+            occupiedSet.add(`${cell.x},${cell.y}`);
+        }
+
+        // 僅從「不在安全路徑上」且「未放置肥料」的格子中挑選水果刀陷阱位置
+        const knifeCandidates = openCells.filter(c => {
+            const key = `${c.x},${c.y}`;
+            return c.dist >= 2 && !safePathSet.has(key) && !occupiedSet.has(key);
+        }).sort(() => Math.random() - 0.5);
+
+        const desiredKnifeCount = Math.min(
+            Math.floor(size * 0.55) + Math.floor(currentLevel * 0.45),
+            knifeCandidates.length
+        );
+        const knives = [];
+
+        for (let i = 0; i < desiredKnifeCount && knifeCandidates.length > 0; i++) {
+            const cell = knifeCandidates.pop();
+            knives.push({ x: cell.x, y: cell.y, triggered: false, revealAnim: 0 });
+        }
+
+        return { grid, visited, wallReveals, safePath, exitPos, fertilizers, knives };
+    }
+
+    // -------------------- 5. 初始化關卡與計時器 --------------------
+    function hideMapRevealBanner() {
+        const banner = document.getElementById('mapRevealBanner');
+        if (banner) {
+            banner.style.display = 'none';
+            banner.style.pointerEvents = 'none';
+            banner.classList.add('overlay-hidden');
+        }
+    }
+
+    function initLevel(levelNum) {
+        hideMapRevealBanner();
+        currentLevel = levelNum;
+        const size = Math.min(25, 11 + (levelNum - 1) * 2);
+        const generated = generateMaze(size);
+        const skin = getEquippedSkinObj();
+        const startLv = skin.passiveType === 'startLv2' ? 2 : 1;
+
+        levelData = {
+            gridSize: size,
+            grid: generated.grid,
+            visited: generated.visited,
+            wallReveals: generated.wallReveals,
+            safePath: generated.safePath,
+            player: {
+                x: 1,
+                y: 1,
+                visualX: 1,
+                visualY: 1,
+                dirX: 0,
+                dirY: 1,
+                fruitLv: startLv,
+                bouncePhase: 0
+            },
+            exit: generated.exitPos,
+            fertilizers: generated.fertilizers,
+            knives: generated.knives,
+            score: 0,
+            fertCollectedCount: 0,
+            fertTotalScore: 0,
+            knifeHitCount: 0,
+            knifeTotalPenalty: 0,
+            steps: 0,
+            durianArmorUsed: false,
+            buffs: {
+                shieldActive: false,
+                sprayActive: false,
+                glassesUntil: 0,
+                compassUntil: 0
+            },
+            sonarWaves: [],
+            slashEffects: [],
+            particles: [],
+            floatingTexts: []
+        };
+
+        levelData.visited[1][1] = 1.0;
+        elapsedSeconds = 0;
+        if (typeof build3DLevel === 'function') {
+            build3DLevel();
+        }
+        updateHUD();
+        renderQuickItemBar();
+    }
+
+    function startTimer() {
+        stopTimer();
+        timerIntervalId = setInterval(() => {
+            if (!isPaused && gameState === 'PLAYING') {
+                elapsedSeconds += 1;
+                const timerEl = document.getElementById('hudTimer');
+                if (timerEl) {
+                    timerEl.textContent = `⏱️ ${elapsedSeconds}s`;
+                }
+            }
+        }, 1000);
+    }
+
+    function stopTimer() {
+        if (timerIntervalId) {
+            clearInterval(timerIntervalId);
+            timerIntervalId = null;
+        }
+    }
+
+    function startGame() {
+        sound.init();
+        const startOverlay = document.getElementById('startOverlay');
+        if (startOverlay) {
+            startOverlay.style.display = 'none';
+            startOverlay.style.pointerEvents = 'none';
+            startOverlay.classList.add('overlay-hidden');
+        }
+        gameState = 'PLAYING';
+        isPaused = false;
+        initLevel(currentLevel || 1);
+        startTimer();
+        resizeCanvas();
+        showToast('🚀 盲探開始！踏出每一步尋找果籃吧！');
+    }
+
+    function spawnParticles(gridX, gridY, color, count = 12) {
+        for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 0.02 + Math.random() * 0.06;
+            levelData.particles.push({
+                x: gridX + 0.5,
+                y: gridY + 0.5,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                color,
+                size: 2.5 + Math.random() * 2.5,
+                life: 1.0,
+                decay: 0.025 + Math.random() * 0.02
+            });
+        }
+    }
+
+    function spawnFloatingText(gridX, gridY, text, color) {
+        levelData.floatingTexts.push({
+            x: gridX + 0.5,
+            y: gridY + 0.15,
+            text,
+            color,
+            life: 1.0,
+            decay: 0.015
+        });
+    }
+
+    function triggerScreenShake() {
+        const container = document.getElementById('canvasContainer');
+        if (!container) return;
+        container.classList.remove('shake-effect');
+        void container.offsetWidth;
+        container.classList.add('shake-effect');
+    }
+
+    function showToast(msg) {
+        const toast = document.getElementById('toastMessage');
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => {
+            toast.classList.add('opacity-0');
+        }, 2200);
+    }
+
+    function getScoreMultiplier() {
+        const skin = getEquippedSkinObj();
+        const baseMult = 1 + (levelData.player.fruitLv - 1) * 0.15;
+        return skin.passiveType === 'startLv2' ? baseMult + 0.1 : baseMult;
+    }
+
+    // -------------------- 8. 玩家移動與踩格觸發互動 --------------------
+    function movePlayer(dx, dy) {
+        if (gameState !== 'PLAYING' || isPaused) return;
+
+        sound.init();
+        levelData.player.dirX = dx;
+        levelData.player.dirY = dy;
+
+        const targetX = levelData.player.x + dx;
+        const targetY = levelData.player.y + dy;
+
+        // 檢查邊界與看不見的牆壁
+        if (targetX < 0 || targetX >= levelData.gridSize ||
+            targetY < 0 || targetY >= levelData.gridSize ||
+            levelData.grid[targetY][targetX] === 1) {
+            
+            sound.playWallBump();
+            if (targetX >= 0 && targetX < levelData.gridSize && targetY >= 0 && targetY < levelData.gridSize) {
+                levelData.wallReveals[targetY][targetX] = 1.0;
+            }
+            levelData.sonarWaves.push({
+                x: levelData.player.x + 0.5 + dx * 0.45,
+                y: levelData.player.y + 0.5 + dy * 0.45,
+                radius: 0.1,
+                alpha: 0.92,
+                color: '56, 189, 248'
+            });
+            return;
+        }
+
+        // 成功踏入通道格子
+        levelData.player.x = targetX;
+        levelData.player.y = targetY;
+        levelData.steps += 1;
+        levelData.visited[targetY][targetX] = 1.0;
+        sound.playStep();
+
+        const skin = getEquippedSkinObj();
+        spawnParticles(targetX, targetY, skin.color, 2);
+
+        // 踩上該格瞬間才檢查並現形肥料或水果刀
+        checkSteppedTile();
+        updateHUD();
+    }
+
+    function handleStepOnFertilizer(fert) {
+        fert.collected = true;
+        fert.revealAnim = 1.0;
+
+        const skin = getEquippedSkinObj();
+        const sprayMult = levelData.buffs.sprayActive ? 2 : 1;
+        const lvGain = 1 * sprayMult;
+
+        let pts = Math.round(150 * sprayMult);
+        if (skin.passiveType === 'fertBonus') pts += skin.passiveVal * sprayMult;
+        if (skin.passiveType === 'fertMult') pts = Math.round(pts * skin.passiveVal);
+
+        levelData.player.fruitLv += lvGain;
+        levelData.score += pts;
+        levelData.fertCollectedCount += 1;
+        levelData.fertTotalScore += pts;
+
+        sound.playFertilizer();
+        spawnParticles(fert.x, fert.y, '#4ade80', 22);
+        const label = levelData.buffs.sprayActive ? `+${pts} 雙倍肥料升級！` : `+${pts} 肥料 Lv.${levelData.player.fruitLv}！`;
+        spawnFloatingText(fert.x, fert.y, label, '#86efac');
+    }
+
+    function handleStepOnKnife(knife) {
+        knife.triggered = true;
+        knife.revealAnim = 1.0;
+
+        // 檢查「防切果皮盾」
+        if (levelData.buffs.shieldActive) {
+            levelData.buffs.shieldActive = false;
+            sound.playShieldBlock();
+            spawnParticles(knife.x, knife.y, '#38bdf8', 22);
+            spawnFloatingText(knife.x, knife.y, '🛡️ 果皮盾抵擋扣分！', '#7dd3fc');
+            showToast('🛡️ 防切果皮盾成功抵擋了一次水果刀扣分！');
+            return;
+        }
+
+        const skin = getEquippedSkinObj();
+        let penalty = 100;
+        if (skin.passiveType === 'knifeReduce') {
+            penalty = Math.max(0, penalty - skin.passiveVal);
+        }
+        if (skin.passiveType === 'royalCrown' && !levelData.durianArmorUsed) {
+            levelData.durianArmorUsed = true;
+            penalty = Math.max(0, penalty - 50);
+            showToast('👑 皇冠榴槤尖刺護甲抵消了 50 點刀傷！');
+        }
+
+        levelData.score = Math.max(0, levelData.score - penalty);
+        levelData.knifeHitCount += 1;
+        levelData.knifeTotalPenalty += penalty;
+        levelData.player.fruitLv = Math.max(1, levelData.player.fruitLv - 1);
+
+        levelData.slashEffects.push({ x: knife.x, y: knife.y, life: 1.0 });
+        sound.playKnifeHit();
+        triggerScreenShake();
+        spawnParticles(knife.x, knife.y, skin.color, 26);
+        spawnFloatingText(knife.x, knife.y, `-${penalty} 踩到水果刀！`, '#fda4af');
+    }
+
+    function checkSteppedTile() {
+        const px = levelData.player.x;
+        const py = levelData.player.y;
+
+        for (const fert of levelData.fertilizers) {
+            if (!fert.collected && fert.x === px && fert.y === py) {
+                handleStepOnFertilizer(fert);
+            }
+        }
+
+        for (const knife of levelData.knives) {
+            if (!knife.triggered && knife.x === px && knife.y === py) {
+                handleStepOnKnife(knife);
+            }
+        }
+
+        if (px === levelData.exit.x && py === levelData.exit.y) {
+            handleLevelVictory();
+        }
+    }
+
+    // -------------------- 9. 使用主動輔助道具 --------------------
+    function useItem(itemId) {
+        if (gameState !== 'PLAYING' || isPaused) return;
+        const count = saveData.inventory[itemId] || 0;
+        if (count <= 0) {
+            showToast('⚠️ 道具數量不足，可前往商店購買！');
+            return;
+        }
+
+        if (itemId === 'shield' && levelData.buffs.shieldActive) {
+            showToast('🛡️ 身上已經有啟動中的防切果皮盾囉！');
+            return;
+        }
+        if (itemId === 'spray' && levelData.buffs.sprayActive) {
+            showToast('🧲 本關已經啟動雙倍肥料濃縮液囉！');
+            return;
+        }
+
+        saveData.inventory[itemId] -= 1;
+        persistSaveData();
+        sound.playUseItem();
+
+        const now = Date.now();
+        const itemCfg = ITEMS_CONFIG.find(i => i.id === itemId);
+
+        if (itemId === 'glasses') {
+            levelData.buffs.glassesUntil = now + itemCfg.duration;
+            spawnParticles(levelData.player.x, levelData.player.y, '#fbbf24', 24);
+            showToast('🕶️ 2秒透視眼鏡啟動！周圍隱藏牆壁、肥料與刀子現形');
+        } else if (itemId === 'shield') {
+            levelData.buffs.shieldActive = true;
+            spawnParticles(levelData.player.x, levelData.player.y, '#38bdf8', 18);
+            showToast('🛡️ 防切果皮盾已啟用！可抵擋一次踩刀扣分');
+        } else if (itemId === 'spray') {
+            levelData.buffs.sprayActive = true;
+            spawnParticles(levelData.player.x, levelData.player.y, '#4ade80', 20);
+            showToast('🧲 雙倍肥料濃縮液啟動！本關肥料獲得雙倍分數');
+        } else if (itemId === 'compass') {
+            levelData.buffs.compassUntil = now + itemCfg.duration;
+            spawnParticles(levelData.player.x, levelData.player.y, '#f59e0b', 18);
+            showToast('🧭 果籃黃金羅盤已啟動！顯示 3 秒終點方位箭頭');
+        }
+
+        renderQuickItemBar();
+        updateHUD();
+    }
+
+    // -------------------- 10. 過關全圖揭曉與結算系統 --------------------
+    function handleLevelVictory() {
+        // 先進入「全圖揭曉」階段，讓玩家看清整張迷宮、安全路徑與所有隱藏道具/刀子
+        gameState = 'MAP_REVEAL';
+        isPaused = true;
+        stopTimer();
+        sound.playVictory();
+        spawnParticles(levelData.exit.x, levelData.exit.y, '#fbbf24', 36);
+
+        const skin = getEquippedSkinObj();
+        let baseScore = 250 + currentLevel * 50;
+        if (skin.passiveType === 'baseBonus') {
+            baseScore += skin.passiveVal;
+        }
+
+        const mult = getScoreMultiplier();
+        const subTotalBeforeMult = Math.max(0, baseScore + levelData.fertTotalScore - levelData.knifeTotalPenalty);
+        const levelBonus = Math.round(subTotalBeforeMult * (mult - 1));
+
+        const targetSec = levelData.gridSize * 4;
+        let timeBonus = Math.max(0, Math.round((targetSec - elapsedSeconds) * 4));
+        if (skin.passiveType === 'timeMult') {
+            timeBonus = Math.round(timeBonus * skin.passiveVal);
+        }
+
+        let rawTotal = subTotalBeforeMult + levelBonus + timeBonus;
+        if (skin.passiveType === 'royalCrown') {
+            rawTotal = Math.round(rawTotal * skin.passiveVal);
+        }
+        const roundTotal = Math.max(50, rawTotal);
+
+        saveData.totalPoints += roundTotal;
+        saveData.highestLevel = Math.max(saveData.highestLevel, currentLevel + 1);
+        persistSaveData();
+        updateHUD();
+
+        // 預先填入結算數據，待玩家點擊「繼續」後再顯示彈窗
+        document.getElementById('victoryTitle').textContent = `第 ${currentLevel} 關 盲探成功！`;
+        document.getElementById('statBaseScore').textContent = `+${baseScore}`;
+        document.getElementById('statFertCount').textContent = levelData.fertCollectedCount;
+        document.getElementById('statFertScore').textContent = `+${levelData.fertTotalScore}`;
+        document.getElementById('statKnifeCount').textContent = levelData.knifeHitCount;
+        document.getElementById('statKnifeScore').textContent = levelData.knifeTotalPenalty === 0 ? '0' : `-${levelData.knifeTotalPenalty}`;
+        document.getElementById('statFinalLv').textContent = `Lv.${levelData.player.fruitLv} (×${mult.toFixed(2).replace(/\.00$/, '.0')})`;
+        document.getElementById('statLevelBonus').textContent = `+${levelBonus}`;
+        document.getElementById('statClearTime').textContent = elapsedSeconds;
+        document.getElementById('statTimeBonus').textContent = `+${timeBonus}`;
+        document.getElementById('statRoundTotal').textContent = `+${roundTotal} 積分`;
+        document.getElementById('statNewTotalPoints').textContent = saveData.totalPoints.toLocaleString();
+
+        // 顯示底部「繼續」橫幅，不遮擋迷宮全圖
+        const banner = document.getElementById('mapRevealBanner');
+        if (banner) {
+            banner.style.display = 'flex';
+            banner.style.pointerEvents = 'auto';
+            banner.classList.remove('overlay-hidden');
+        }
+        showToast('🗺️ 過關成功！全迷宮地圖已揭曉，檢視後請按「繼續」');
+    }
+
+    function openVictoryOverlay() {
+        hideMapRevealBanner();
+        gameState = 'VICTORY';
+        isPaused = true;
+        const victoryOverlay = document.getElementById('victoryOverlay');
+        if (victoryOverlay) {
+            victoryOverlay.style.display = 'flex';
+            victoryOverlay.style.pointerEvents = 'auto';
+            victoryOverlay.classList.remove('overlay-hidden');
+        }
+    }
+
+    // -------------------- 11. 介面 UI 與積分商店渲染 --------------------
+    function getEquippedSkinObj() {
+        return SKINS_CONFIG.find(s => s.id === saveData.equippedSkin) || SKINS_CONFIG[0];
+    }
+
+    function updateHUD() {
+        const skin = getEquippedSkinObj();
+        const mult = getScoreMultiplier().toFixed(2).replace(/\.00$/, '.0');
+        document.getElementById('headerFruitIcon').textContent = skin.emoji;
+        document.getElementById('introFruitEmoji').textContent = skin.emoji;
+        document.getElementById('hudTimer').textContent = `⏱️ ${elapsedSeconds}s`;
+        document.getElementById('hudLevel').textContent = `第 ${currentLevel} 關 (${levelData.gridSize}×${levelData.gridSize})`;
+        document.getElementById('hudFruitLv').textContent = `Lv.${levelData.player.fruitLv} (×${mult})`;
+        document.getElementById('hudScore').textContent = levelData.score.toLocaleString();
+        document.getElementById('hudTotalPoints').textContent = saveData.totalPoints.toLocaleString();
+
+        const now = Date.now();
+        const buffsBar = document.getElementById('activeBuffsBar');
+        const tags = [];
+
+        if (levelData.buffs.shieldActive) {
+            tags.push('<span class="bg-sky-950/90 border border-sky-400/50 text-sky-300 px-2 py-0.5 rounded-full font-bold">🛡️ 防切果皮盾</span>');
+        }
+        if (levelData.buffs.sprayActive) {
+            tags.push('<span class="bg-lime-950/90 border border-lime-400/50 text-lime-300 px-2 py-0.5 rounded-full font-bold">🧲 雙倍肥料濃縮液</span>');
+        }
+        if (now < levelData.buffs.glassesUntil) {
+            const sec = ((levelData.buffs.glassesUntil - now) / 1000).toFixed(1);
+            tags.push(`<span class="bg-amber-950/90 border border-amber-400/50 text-amber-300 px-2 py-0.5 rounded-full font-bold">🕶️ 透視眼鏡 (${sec}s)</span>`);
+        }
+        if (now < levelData.buffs.compassUntil) {
+            const sec = ((levelData.buffs.compassUntil - now) / 1000).toFixed(1);
+            tags.push(`<span class="bg-yellow-950/90 border border-yellow-400/50 text-yellow-300 px-2 py-0.5 rounded-full font-bold">🧭 黃金羅盤 (${sec}s)</span>`);
+        }
+
+        if (tags.length === 0) {
+            buffsBar.innerHTML = `<span class="text-slate-500 text-[11px]">狀態與外觀：</span><span class="text-emerald-300/85 text-[11px]">${skin.emoji} ${skin.passiveDesc}</span>`;
+        } else {
+            buffsBar.innerHTML = '<span class="text-slate-400 text-[11px]">啟動效果：</span>' + tags.join('');
+        }
+    }
+
+    function renderQuickItemBar() {
+        const bar = document.getElementById('quickItemBar');
+        bar.innerHTML = ITEMS_CONFIG.map(item => {
+            const count = saveData.inventory[item.id] || 0;
+            const disabledClass = count <= 0 ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer';
+            return `
+                <button type="button" data-use-item="${item.id}" class="item-slot relative rounded-xl p-1.5 sm:p-2 flex flex-col items-center justify-center ${disabledClass}" title="${item.name}：${item.desc}">
+                    <span class="absolute top-1 left-1.5 text-[10px] font-bold text-slate-400 bg-slate-950/85 px-1 rounded">${item.key}</span>
+                    <span class="absolute top-1 right-1 text-[10px] sm:text-[11px] font-black px-1.5 rounded-full ${count > 0 ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}">${count}</span>
+                    <span class="text-lg sm:text-2xl my-0.5 pointer-events-none">${item.icon}</span>
+                    <span class="text-[10px] sm:text-xs font-bold text-slate-200 truncate w-full text-center pointer-events-none">${item.name.slice(0, 5)}</span>
+                </button>
+            `;
+        }).join('');
+
+        bar.querySelectorAll('[data-use-item]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                useItem(btn.getAttribute('data-use-item'));
+            });
+        });
+    }
+
+    function openShop(tab = 'items') {
+        currentShopTab = tab;
+        isPaused = true;
+        const shopOverlay = document.getElementById('shopOverlay');
+        shopOverlay.style.display = 'flex';
+        shopOverlay.style.pointerEvents = 'auto';
+        shopOverlay.classList.remove('overlay-hidden');
+        renderShopContent();
+    }
+
+    function closeShop() {
+        const shopOverlay = document.getElementById('shopOverlay');
+        shopOverlay.style.display = 'none';
+        shopOverlay.style.pointerEvents = 'none';
+        shopOverlay.classList.add('overlay-hidden');
+        if (gameState === 'PLAYING') {
+            isPaused = false;
+        }
+    }
+
+    function renderShopContent() {
+        document.getElementById('shopPointsDisplay').textContent = saveData.totalPoints.toLocaleString();
+
+        const tabItems = document.getElementById('tabItems');
+        const tabSkins = document.getElementById('tabSkins');
+        const content = document.getElementById('shopContentArea');
+
+        if (currentShopTab === 'items') {
+            tabItems.className = 'py-2.5 rounded-xl font-bold text-sm bg-emerald-600 text-white shadow transition';
+            tabSkins.className = 'py-2.5 rounded-xl font-bold text-sm bg-slate-800/70 text-slate-300 hover:bg-slate-800 transition';
+
+            content.innerHTML = ITEMS_CONFIG.map(item => {
+                const owned = saveData.inventory[item.id] || 0;
+                const canAfford = saveData.totalPoints >= item.price;
+                return `
+                    <div class="bg-slate-950/85 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-3xl shrink-0">
+                                ${item.icon}
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-bold text-emerald-200 text-sm sm:text-base">${item.name}</h3>
+                                    <span class="text-xs bg-slate-800 text-emerald-300 px-2 py-0.5 rounded-full font-bold">持有: ${owned}</span>
+                                </div>
+                                <p class="text-xs text-slate-400 mt-0.5">${item.desc}</p>
+                            </div>
+                        </div>
+                        <button type="button" data-buy-item="${item.id}" ${canAfford ? '' : 'disabled'}
+                            class="shrink-0 px-3.5 py-2 rounded-xl font-black text-xs sm:text-sm transition ${canAfford ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-md cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">
+                            🪙 ${item.price} 購買
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            content.querySelectorAll('[data-buy-item]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const itemId = btn.getAttribute('data-buy-item');
+                    const item = ITEMS_CONFIG.find(i => i.id === itemId);
+                    if (!item || saveData.totalPoints < item.price) return;
+                    saveData.totalPoints -= item.price;
+                    saveData.inventory[itemId] = (saveData.inventory[itemId] || 0) + 1;
+                    persistSaveData();
+                    sound.playBuy();
+                    updateHUD();
+                    renderQuickItemBar();
+                    renderShopContent();
+                    showToast(`✅ 成功購買「${item.name}」！`);
+                });
+            });
+        } else {
+            tabSkins.className = 'py-2.5 rounded-xl font-bold text-sm bg-emerald-600 text-white shadow transition';
+            tabItems.className = 'py-2.5 rounded-xl font-bold text-sm bg-slate-800/70 text-slate-300 hover:bg-slate-800 transition';
+
+            content.innerHTML = '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + SKINS_CONFIG.map(skin => {
+                const unlocked = saveData.unlockedSkins.includes(skin.id);
+                const equipped = saveData.equippedSkin === skin.id;
+                const canAfford = saveData.totalPoints >= skin.price;
+
+                let actionBtn = '';
+                if (equipped) {
+                    actionBtn = '<button type="button" disabled class="w-full py-2 rounded-xl font-black text-xs bg-emerald-500/20 border border-emerald-400 text-emerald-300">✨ 穿戴中</button>';
+                } else if (unlocked) {
+                    actionBtn = `<button type="button" data-equip-skin="${skin.id}" class="w-full py-2 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer">切換穿戴</button>`;
+                } else {
+                    actionBtn = `<button type="button" data-buy-skin="${skin.id}" ${canAfford ? '' : 'disabled'} class="w-full py-2 rounded-xl font-black text-xs transition ${canAfford ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">🪙 ${skin.price.toLocaleString()} 永久解鎖</button>`;
+                }
+
+                return `
+                    <div class="bg-slate-950/90 border ${equipped ? 'border-emerald-400 shadow-lg shadow-emerald-950/50' : 'border-slate-800'} rounded-2xl p-3.5 flex flex-col justify-between gap-2.5">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-3xl shrink-0" style="box-shadow: 0 0 15px ${skin.glow}">
+                                ${skin.emoji}
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-white text-sm">${skin.name}</h3>
+                                <p class="text-[11px] text-amber-300/90 mt-0.5">${skin.passiveDesc}</p>
+                            </div>
+                        </div>
+                        ${actionBtn}
+                    </div>
+                `;
+            }).join('') + '</div>';
+
+            content.querySelectorAll('[data-buy-skin]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const skinId = btn.getAttribute('data-buy-skin');
+                    const skin = SKINS_CONFIG.find(s => s.id === skinId);
+                    if (!skin || saveData.totalPoints < skin.price || saveData.unlockedSkins.includes(skinId)) return;
+                    saveData.totalPoints -= skin.price;
+                    saveData.unlockedSkins.push(skinId);
+                    saveData.equippedSkin = skinId;
+                    persistSaveData();
+                    sound.playBuy();
+                    if (typeof rebuildPlayer3DMesh === 'function') rebuildPlayer3DMesh();
+                    updateHUD();
+                    renderShopContent();
+                    showToast(`🎉 已解鎖並裝備「${skin.name}」！`);
+                });
+            });
+
+            content.querySelectorAll('[data-equip-skin]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const skinId = btn.getAttribute('data-equip-skin');
+                    if (!saveData.unlockedSkins.includes(skinId)) return;
+                    saveData.equippedSkin = skinId;
+                    persistSaveData();
+                    sound.playStep();
+                    if (typeof rebuildPlayer3DMesh === 'function') rebuildPlayer3DMesh();
+                    updateHUD();
+                    renderShopContent();
+                    const skin = getEquippedSkinObj();
+                    showToast(`👗 已切換穿戴「${skin.name}」！`);
+                });
+            });
+        }
+    }
+
+    // -------------------- 12. Three.js 類 3D 微縮迷宮引擎與視角控制 --------------------
+    const canvas = document.getElementById('gameCanvas');
+    const hudCanvas = document.getElementById('hudOverlayCanvas');
+    const hudCtx = hudCanvas.getContext('2d');
+
+    // Three.js 場景、相機與渲染器初始化
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x03070b);
+    scene.fog = new THREE.FogExp2(0x03070b, 0.038);
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    // 環境微光與月光（維持盲探暗夜氛圍）
+    const ambientLight = new THREE.AmbientLight(0x132a3a, 0.55);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0x7dd3fc, 0.72);
+    dirLight.position.set(8, 18, 10);
+    scene.add(dirLight);
+
+    // 玩家水果隨身微光（照亮自身與踩踏瞬間的局部立體質感）
+    const playerLight = new THREE.PointLight(0xef4444, 1.45, 3.6, 1.8);
+    playerLight.position.set(0, 1.2, 0);
+    scene.add(playerLight);
+
+    // 3D 物件群組容器
+    const boardGroup = new THREE.Group();
+    scene.add(boardGroup);
+
+    const playerRootGroup = new THREE.Group();
+    const playerBodyGroup = new THREE.Group();
+    playerRootGroup.add(playerBodyGroup);
+    scene.add(playerRootGroup);
+
+    // 護盾與羅盤 3D 特效物件
+    const shieldMesh = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.56, 1),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.72 })
+    );
+    shieldMesh.visible = false;
+    playerRootGroup.add(shieldMesh);
+
+    const compassGroup = new THREE.Group();
+    const compassCone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.14, 0.34, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    compassCone.rotation.x = Math.PI / 2;
+    compassCone.position.z = 0.78;
+    compassGroup.add(compassCone);
+    compassGroup.visible = false;
+    playerRootGroup.add(compassGroup);
+
+    // 3D 網格緩存陣列
+    let floorPadMeshes = [];
+    let wallBoxMeshes = [];
+    let wallEdgeMeshes = [];
+    let fert3DMeshes = [];
+    let knife3DMeshes = [];
+    let exit3DGroup = null;
+    let exitPulseRing = null;
+    let safePath3DGroup = null;
+    let sonar3DRings = [];
+    let slash3DMeshes = [];
+    let particle3DMeshes = [];
+
+    // 3D 相機軌道角度控制（預設類 3D 俯斜視角）
+    const DEFAULT_CAM_YAW = 0.0;
+    const DEFAULT_CAM_PITCH = 0.72; // 弧度（約 41 度俯角）
+    let camYaw = DEFAULT_CAM_YAW;
+    let camPitch = DEFAULT_CAM_PITCH;
+    let currentCamTarget = new THREE.Vector3(0, 0, 0);
+    let currentCamDist = 7.8;
+
+    function gridToWorld(gx, gy, size = levelData.gridSize || 11) {
+        const half = size / 2;
+        return {
+            x: gx - half + 0.5,
+            z: gy - half + 0.5
+        };
+    }
+
+    // 依目前裝備外觀建構專屬 3D 立體水果模型
+    function rebuildPlayer3DMesh() {
+        while (playerBodyGroup.children.length > 0) {
+            playerBodyGroup.remove(playerBodyGroup.children[0]);
+        }
+
+        const skin = getEquippedSkinObj();
+        const mainColor = new THREE.Color(skin.color);
+        playerLight.color.copy(mainColor);
+
+        const fruitMat = new THREE.MeshStandardMaterial({
+            color: mainColor,
+            roughness: 0.28,
+            metalness: 0.08,
+            emissive: mainColor,
+            emissiveIntensity: 0.18
+        });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 });
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
+
+        if (skin.id === 'grape') {
+            // 紫葡萄：多顆立體果實串
+            const offsets = [
+                [0, 0.34, 0], [-0.14, 0.28, 0.1], [0.14, 0.28, 0.1],
+                [-0.12, 0.28, -0.12], [0.12, 0.28, -0.12], [0, 0.18, 0.05]
+            ];
+            offsets.forEach(([ox, oy, oz]) => {
+                const berry = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 14), fruitMat);
+                berry.position.set(ox, oy, oz);
+                playerBodyGroup.add(berry);
+            });
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.16, 8), stemMat);
+            stem.position.set(0, 0.54, 0);
+            playerBodyGroup.add(stem);
+        } else if (skin.id === 'strawberry') {
+            // 草莓：倒圓錐漿果 + 綠葉冠
+            const berry = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.09, 0.52, 20), fruitMat);
+            berry.position.y = 0.3;
+            playerBodyGroup.add(berry);
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), fruitMat);
+            cap.position.y = 0.54;
+            playerBodyGroup.add(cap);
+            for (let i = 0; i < 5; i++) {
+                const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 6), leafMat);
+                const ang = (i / 5) * Math.PI * 2;
+                leaf.position.set(Math.cos(ang) * 0.14, 0.66, Math.sin(ang) * 0.14);
+                leaf.rotation.z = -Math.cos(ang) * 0.9;
+                leaf.rotation.x = Math.sin(ang) * 0.9;
+                playerBodyGroup.add(leaf);
+            }
+        } else if (skin.id === 'pineapple') {
+            // 鳳梨：金黃橢圓果身 + 尖刺綠葉冠
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.27, 0.54, 18), fruitMat);
+            body.position.y = 0.32;
+            playerBodyGroup.add(body);
+            const topCap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 18, 12), fruitMat);
+            topCap.position.y = 0.56;
+            playerBodyGroup.add(topCap);
+            for (let i = 0; i < 6; i++) {
+                const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.32, 6), leafMat);
+                const ang = (i / 6) * Math.PI * 2;
+                spike.position.set(Math.cos(ang) * 0.1, 0.78, Math.sin(ang) * 0.1);
+                spike.rotation.z = -Math.cos(ang) * 0.45;
+                spike.rotation.x = Math.sin(ang) * 0.45;
+                playerBodyGroup.add(spike);
+            }
+        } else if (skin.id === 'durian') {
+            // 傳說皇冠榴槤：黃金尖刺球 + 閃耀皇冠
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 22, 18), fruitMat);
+            body.position.y = 0.36;
+            playerBodyGroup.add(body);
+            const spikeDirs = [
+                [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0.7, 0.5, 0.4], [-0.7, 0.5, 0.4],
+                [0.7, 0.5, -0.4], [-0.7, 0.5, -0.4], [0.7, -0.3, 0.4], [-0.7, -0.3, 0.4]
+            ];
+            spikeDirs.forEach(([sx, sy, sz]) => {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), fruitMat);
+                const dir = new THREE.Vector3(sx, sy, sz).normalize();
+                cone.position.copy(dir.clone().multiplyScalar(0.36)).add(new THREE.Vector3(0, 0.36, 0));
+                cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                playerBodyGroup.add(cone);
+            });
+            // 金色小皇冠
+            const crownMat = new THREE.MeshStandardMaterial({ color: 0xfde047, metalness: 0.7, roughness: 0.2, emissive: 0xf59e0b, emissiveIntensity: 0.35 });
+            const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.15, 8), crownMat);
+            crown.position.y = 0.74;
+            playerBodyGroup.add(crown);
+        } else {
+            // 蘋果、橘子、水蜜桃、大西瓜：飽滿 3D 球體 + 果蒂綠葉
+            const radius = skin.id === 'watermelon' ? 0.39 : 0.34;
+            const body = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 20), fruitMat);
+            body.position.y = radius + 0.02;
+            playerBodyGroup.add(body);
+
+            if (skin.id === 'peach') {
+                const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.28, 18, 16), fruitMat);
+                lobe.position.set(0.1, 0.35, 0.04);
+                playerBodyGroup.add(lobe);
+            }
+
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.14, 8), stemMat);
+            stem.position.set(0, radius * 2 + 0.05, 0);
+            playerBodyGroup.add(stem);
+
+            const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), leafMat);
+            leaf.scale.set(1.5, 0.35, 0.8);
+            leaf.position.set(0.11, radius * 2 + 0.06, 0);
+            leaf.rotation.z = 0.35;
+            playerBodyGroup.add(leaf);
+        }
+
+        // 加上可愛的 3D 雙眼（朝向 +Z 前方）
+        const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        [-0.11, 0.11].forEach(ex => {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 12), eyeWhiteMat);
+            eye.position.set(ex, 0.38, 0.31);
+            const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), pupilMat);
+            pupil.position.set(ex, 0.38, 0.36);
+            playerBodyGroup.add(eye);
+            playerBodyGroup.add(pupil);
+        });
+    }
+
+    // 建構整關 3D 迷宮地板、隱藏牆壁、果籃、肥料與水果刀
+    function build3DLevel() {
+        while (boardGroup.children.length > 0) {
+            boardGroup.remove(boardGroup.children[0]);
+        }
+
+        const size = levelData.gridSize;
+        const skin = getEquippedSkinObj();
+        floorPadMeshes = Array.from({ length: size }, () => Array(size).fill(null));
+        wallBoxMeshes = Array.from({ length: size }, () => Array(size).fill(null));
+        wallEdgeMeshes = Array.from({ length: size }, () => Array(size).fill(null));
+        fert3DMeshes = [];
+        knife3DMeshes = [];
+        sonar3DRings = [];
+        slash3DMeshes = [];
+
+        // 1. 暗夜底座平台
+        const baseGeo = new THREE.BoxGeometry(size + 0.4, 0.3, size + 0.4);
+        const baseMat = new THREE.MeshStandardMaterial({ color: 0x040911, roughness: 0.9 });
+        const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+        baseMesh.position.y = -0.22;
+        boardGroup.add(baseMesh);
+
+        // 外圍微光邊框
+        const borderEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(size + 0.42, 0.32, size + 0.42));
+        const borderLine = new THREE.LineSegments(borderEdges, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.35 }));
+        borderLine.position.y = -0.22;
+        boardGroup.add(borderLine);
+
+        const wallGeo = new THREE.BoxGeometry(0.94, 0.86, 0.94);
+        const wallEdgesGeo = new THREE.EdgesGeometry(wallGeo);
+        const padGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.03, 18);
+
+        // 2. 通道腳印墊與 3D 隱藏牆壁方塊
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const pos = gridToWorld(x, y, size);
+
+                if (levelData.grid[y][x] === 0) {
+                    const padMat = new THREE.MeshBasicMaterial({
+                        color: new THREE.Color(skin.color),
+                        transparent: true,
+                        opacity: 0
+                    });
+                    const pad = new THREE.Mesh(padGeo, padMat);
+                    pad.position.set(pos.x, -0.05, pos.z);
+                    pad.visible = false;
+                    boardGroup.add(pad);
+                    floorPadMeshes[y][x] = pad;
+                } else {
+                    const wMat = new THREE.MeshStandardMaterial({
+                        color: 0x0e7490,
+                        emissive: 0x0284c7,
+                        emissiveIntensity: 0.35,
+                        roughness: 0.35,
+                        transparent: true,
+                        opacity: 0
+                    });
+                    const wMesh = new THREE.Mesh(wallGeo, wMat);
+                    wMesh.position.set(pos.x, 0.38, pos.z);
+                    wMesh.visible = false;
+                    boardGroup.add(wMesh);
+                    wallBoxMeshes[y][x] = wMesh;
+
+                    const eMat = new THREE.LineBasicMaterial({
+                        color: 0x38bdf8,
+                        transparent: true,
+                        opacity: 0
+                    });
+                    const eMesh = new THREE.LineSegments(wallEdgesGeo, eMat);
+                    eMesh.position.copy(wMesh.position);
+                    eMesh.visible = false;
+                    boardGroup.add(eMesh);
+                    wallEdgeMeshes[y][x] = eMesh;
+                }
+            }
+        }
+
+        // 3. 3D 終點果籃
+        exit3DGroup = new THREE.Group();
+        const exitPos = gridToWorld(levelData.exit.x, levelData.exit.y, size);
+        exit3DGroup.position.set(exitPos.x, 0, exitPos.z);
+
+        const basketMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65, emissive: 0x92400e, emissiveIntensity: 0.35 });
+        const basketBody = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.23, 0.32, 16), basketMat);
+        basketBody.position.y = 0.16;
+        exit3DGroup.add(basketBody);
+
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 20, Math.PI), basketMat);
+        handle.position.y = 0.32;
+        exit3DGroup.add(handle);
+
+        const goldGlow = new THREE.Mesh(
+            new THREE.RingGeometry(0.25, 0.45, 24),
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+        );
+        goldGlow.rotation.x = -Math.PI / 2;
+        goldGlow.position.y = -0.04;
+        exit3DGroup.add(goldGlow);
+
+        exitPulseRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.15, 0.24, 28),
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+        );
+        exitPulseRing.rotation.x = -Math.PI / 2;
+        exitPulseRing.position.set(exitPos.x, -0.03, exitPos.z);
+        boardGroup.add(exitPulseRing);
+        boardGroup.add(exit3DGroup);
+
+        // 4. 3D 隱藏肥料（踩到才現形）
+        const moundMat = new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x22c55e, emissiveIntensity: 0.4 });
+        const sproutMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x22c55e, emissiveIntensity: 0.5 });
+
+        levelData.fertilizers.forEach(fert => {
+            const fGroup = new THREE.Group();
+            const fPos = gridToWorld(fert.x, fert.y, size);
+            fGroup.position.set(fPos.x, 0, fPos.z);
+
+            const mound = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), moundMat);
+            fGroup.add(mound);
+
+            const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.28, 8), sproutMat);
+            stalk.position.y = 0.24;
+            fGroup.add(stalk);
+
+            [-1, 1].forEach(dir => {
+                const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), sproutMat);
+                leaf.scale.set(1.6, 0.3, 0.8);
+                leaf.position.set(dir * 0.12, 0.36, 0);
+                leaf.rotation.z = dir * 0.45;
+                fGroup.add(leaf);
+            });
+
+            fGroup.visible = false;
+            boardGroup.add(fGroup);
+            fert3DMeshes.push({ data: fert, mesh: fGroup });
+        });
+
+        // 5. 3D 隱藏水果刀（踩到才現形）
+        const bladeMat = new THREE.MeshStandardMaterial({
+            color: 0xf1f5f9,
+            metalness: 0.85,
+            roughness: 0.15,
+            emissive: 0xf43f5e,
+            emissiveIntensity: 0.3
+        });
+        const handleMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.7 });
+        const dangerRingMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0.65 });
+
+        levelData.knives.forEach(knife => {
+            const kGroup = new THREE.Group();
+            const kPos = gridToWorld(knife.x, knife.y, size);
+            kGroup.position.set(kPos.x, 0, kPos.z);
+
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.36, 20), dangerRingMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = -0.04;
+            kGroup.add(ring);
+
+            const knifePivot = new THREE.Group();
+            knifePivot.position.y = 0.32;
+            knifePivot.rotation.z = -0.45;
+
+            const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.24, 10), handleMat);
+            grip.position.y = -0.16;
+            knifePivot.add(grip);
+
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.42, 0.11), bladeMat);
+            blade.position.y = 0.16;
+            knifePivot.add(blade);
+
+            kGroup.add(knifePivot);
+            kGroup.visible = false;
+            boardGroup.add(kGroup);
+            knife3DMeshes.push({ data: knife, mesh: kGroup });
+        });
+
+        // 6. 過關時揭曉的「無陷阱安全路線」3D 金色導引線
+        if (levelData.safePath && levelData.safePath.length > 1) {
+            safePath3DGroup = new THREE.Group();
+            const points = levelData.safePath.map(pt => {
+                const wp = gridToWorld(pt.x, pt.y, size);
+                return new THREE.Vector3(wp.x, 0.06, wp.z);
+            });
+            const pathGeo = new THREE.BufferGeometry().setFromPoints(points);
+            const pathMat = new THREE.LineDashedMaterial({
+                color: 0xfbbf24,
+                dashSize: 0.24,
+                gapSize: 0.16,
+                transparent: true,
+                opacity: 0.9
+            });
+            const pathLine = new THREE.Line(pathGeo, pathMat);
+            pathLine.computeLineDistances();
+            safePath3DGroup.add(pathLine);
+
+            const dotGeo = new THREE.SphereGeometry(0.08, 10, 10);
+            const dotMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+            points.forEach(p => {
+                const dot = new THREE.Mesh(dotGeo, dotMat);
+                dot.position.copy(p);
+                safePath3DGroup.add(dot);
+            });
+
+            safePath3DGroup.visible = false;
+            boardGroup.add(safePath3DGroup);
+        }
+
+        rebuildPlayer3DMesh();
+        const startWorld = gridToWorld(1, 1, size);
+        playerRootGroup.position.set(startWorld.x, 0, startWorld.z);
+        currentCamTarget.set(startWorld.x, 0.15, startWorld.z);
+    }
+
+    function resizeCanvas() {
+        const container = document.getElementById('canvasContainer');
+        if (!container) return;
+        const rect = container.getBoundingClientRect();
+        const logicalSize = Math.max(240, Math.floor(rect.width || 480));
+        renderer.setSize(logicalSize, logicalSize, false);
+        camera.aspect = 1;
+        camera.updateProjectionMatrix();
+
+        const dpr = window.devicePixelRatio || 1;
+        hudCanvas.width = logicalSize * dpr;
+        hudCanvas.height = logicalSize * dpr;
+        hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // 滑鼠與觸控拖曳旋轉 3D 視角
+    let isDraggingCam = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+
+    const canvasContainerEl = document.getElementById('canvasContainer');
+    canvasContainerEl.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        isDraggingCam = true;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isDraggingCam) return;
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        camYaw -= dx * 0.0085;
+        camPitch = Math.max(0.28, Math.min(1.18, camPitch - dy * 0.0075));
+    });
+
+    window.addEventListener('mouseup', () => {
+        isDraggingCam = false;
+    });
+
+    canvasContainerEl.addEventListener('touchstart', (e) => {
+        if (e.target.closest('button') || e.touches.length !== 1) return;
+        isDraggingCam = true;
+        lastPointerX = e.touches[0].clientX;
+        lastPointerY = e.touches[0].clientY;
+    }, { passive: true });
+
+    canvasContainerEl.addEventListener('touchmove', (e) => {
+        if (!isDraggingCam || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - lastPointerX;
+        const dy = e.touches[0].clientY - lastPointerY;
+        lastPointerX = e.touches[0].clientX;
+        lastPointerY = e.touches[0].clientY;
+        camYaw -= dx * 0.009;
+        camPitch = Math.max(0.28, Math.min(1.18, camPitch - dy * 0.008));
+    }, { passive: true });
+
+    canvasContainerEl.addEventListener('touchend', () => {
+        isDraggingCam = false;
+    });
+
+    document.getElementById('resetCamBtn').addEventListener('click', () => {
+        camYaw = DEFAULT_CAM_YAW;
+        camPitch = DEFAULT_CAM_PITCH;
+        showToast('🎥 已重置為標準 3D 俯斜視角');
+    });
+
+    function renderLoop() {
+        const size = levelData.gridSize || 11;
+        const now = Date.now();
+        const dpr = window.devicePixelRatio || 1;
+        const hudSize = Math.max(240, hudCanvas.width / dpr);
+
+        // 1. 玩家 3D 平滑移動與彈跳動畫
+        levelData.player.visualX += (levelData.player.x - levelData.player.visualX) * 0.35;
+        levelData.player.visualY += (levelData.player.y - levelData.player.visualY) * 0.35;
+        levelData.player.bouncePhase += 0.14;
+
+        const isGlasses = now < levelData.buffs.glassesUntil;
+        const isCompass = now < levelData.buffs.compassUntil;
+        const isMapReveal = (gameState === 'MAP_REVEAL' || gameState === 'VICTORY');
+        const px = levelData.player.visualX;
+        const py = levelData.player.visualY;
+        const worldPlayer = gridToWorld(px, py, size);
+
+        const bounceY = Math.abs(Math.sin(levelData.player.bouncePhase)) * 0.14;
+        const scaleFactor = Math.min(1.28, 1 + (levelData.player.fruitLv - 1) * 0.05);
+
+        playerRootGroup.position.set(worldPlayer.x, 0, worldPlayer.z);
+        playerBodyGroup.position.y = bounceY;
+        playerBodyGroup.scale.set(scaleFactor, scaleFactor, scaleFactor);
+
+        // 依移動方向平滑旋轉水果朝向
+        const targetYaw = Math.atan2(levelData.player.dirX, levelData.player.dirY);
+        let diffYaw = targetYaw - playerBodyGroup.rotation.y;
+        while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+        while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+        playerBodyGroup.rotation.y += diffYaw * 0.28;
+
+        // 隨身微光跟隨玩家（過關全圖揭曉時提高環境亮度以看清整座 3D 迷宮）
+        playerLight.position.set(worldPlayer.x, 1.15, worldPlayer.z);
+        ambientLight.intensity = isMapReveal ? 1.35 : (isGlasses ? 0.85 : 0.52);
+
+        // 護盾與黃金羅盤 3D 更新
+        shieldMesh.visible = levelData.buffs.shieldActive;
+        if (shieldMesh.visible) {
+            shieldMesh.rotation.y += 0.03;
+            shieldMesh.rotation.x += 0.015;
+            shieldMesh.position.y = 0.38 + bounceY;
+        }
+
+        compassGroup.visible = isCompass;
+        if (isCompass) {
+            const exitWorld = gridToWorld(levelData.exit.x, levelData.exit.y, size);
+            const ang = Math.atan2(exitWorld.x - worldPlayer.x, exitWorld.z - worldPlayer.z);
+            compassGroup.rotation.y = ang;
+            compassGroup.position.y = 0.25;
+        }
+
+        // 2. 更新 3D 地板腳印與 3D 牆壁（聲波照亮 / 透視眼鏡 / 過關全圖揭曉）
+        if (levelData.grid.length === size && wallBoxMeshes.length === size) {
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) {
+                    const distToPlayer = Math.hypot(x - px, y - py);
+
+                    if (levelData.grid[y][x] === 0) {
+                        const pad = floorPadMeshes[y][x];
+                        if (pad) {
+                            const visitAlpha = levelData.visited[y][x];
+                            if (visitAlpha > 0) {
+                                pad.visible = true;
+                                pad.material.opacity = isMapReveal ? 0.72 : 0.42;
+                            } else if (isGlasses && distToPlayer <= 4.5) {
+                                pad.visible = true;
+                                pad.material.opacity = 0.16;
+                            } else {
+                                pad.visible = false;
+                            }
+                        }
+                    } else {
+                        if (levelData.wallReveals[y][x] > 0) {
+                            levelData.wallReveals[y][x] = Math.max(0, levelData.wallReveals[y][x] - 0.014);
+                        }
+
+                        let wallAlpha = levelData.wallReveals[y][x] * 0.92;
+                        if (isMapReveal) {
+                            wallAlpha = 0.92;
+                        } else if (isGlasses && distToPlayer <= 4.5) {
+                            wallAlpha = Math.max(wallAlpha, 0.9 * (1 - distToPlayer / 4.8));
+                        }
+
+                        const wMesh = wallBoxMeshes[y][x];
+                        const eMesh = wallEdgeMeshes[y][x];
+                        if (wMesh && eMesh) {
+                            if (wallAlpha > 0.02) {
+                                wMesh.visible = true;
+                                eMesh.visible = true;
+
+                                const hScale = Math.max(0.25, wallAlpha);
+                                wMesh.scale.y = hScale;
+                                eMesh.scale.y = hScale;
+                                wMesh.position.y = (0.86 * hScale) / 2 - 0.05;
+                                eMesh.position.y = wMesh.position.y;
+
+                                if (isMapReveal) {
+                                    wMesh.material.color.setHex(0x065f46);
+                                    wMesh.material.emissive.setHex(0x10b981);
+                                    wMesh.material.opacity = 0.85;
+                                    eMesh.material.color.setHex(0x34d399);
+                                    eMesh.material.opacity = 0.95;
+                                } else if (isGlasses) {
+                                    wMesh.material.color.setHex(0x92400e);
+                                    wMesh.material.emissive.setHex(0xf59e0b);
+                                    wMesh.material.opacity = wallAlpha * 0.55;
+                                    eMesh.material.color.setHex(0xfbbf24);
+                                    eMesh.material.opacity = wallAlpha;
+                                } else {
+                                    wMesh.material.color.setHex(0x0e7490);
+                                    wMesh.material.emissive.setHex(0x0284c7);
+                                    wMesh.material.opacity = wallAlpha * 0.62;
+                                    eMesh.material.color.setHex(0x38bdf8);
+                                    eMesh.material.opacity = wallAlpha;
+                                }
+                            } else {
+                                wMesh.visible = false;
+                                eMesh.visible = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2.5 無陷阱安全路線 3D 導引線（僅過關揭曉時顯示）
+        if (safePath3DGroup) {
+            safePath3DGroup.visible = isMapReveal;
+        }
+
+        // 3. 更新 3D 終點果籃與定期脈衝波紋
+        const distToExit = Math.hypot(levelData.exit.x - px, levelData.exit.y - py);
+        if (exit3DGroup) {
+            const showExit = isMapReveal || distToExit <= 2.1 || (isGlasses && distToExit <= 4.8);
+            exit3DGroup.visible = showExit;
+            if (showExit) {
+                exit3DGroup.position.y = Math.sin(now / 260) * 0.04;
+                exit3DGroup.rotation.y += 0.015;
+            }
+        }
+
+        if (exitPulseRing) {
+            const pulseCycle = (now % 3200) / 3200;
+            if (pulseCycle < 0.45) {
+                const pRatio = pulseCycle / 0.45;
+                exitPulseRing.visible = true;
+                const s = 1 + pRatio * 5.2;
+                exitPulseRing.scale.set(s, s, 1);
+                exitPulseRing.material.opacity = (1 - pRatio) * 0.42;
+            } else {
+                exitPulseRing.visible = false;
+            }
+        }
+
+        // 4. 更新 3D 肥料（未踩到且無透視鏡則 100% 隱形）
+        for (const item of fert3DMeshes) {
+            const fert = item.data;
+            const mesh = item.mesh;
+            if (fert.revealAnim > 0) {
+                fert.revealAnim = Math.max(0, fert.revealAnim - 0.03);
+            }
+            const d = Math.hypot(fert.x - px, fert.y - py);
+            const showFert = fert.collected || isMapReveal || (isGlasses && d <= 4.5);
+            mesh.visible = showFert;
+            if (showFert) {
+                const popScale = fert.revealAnim > 0 ? (1 + Math.sin(fert.revealAnim * Math.PI) * 0.55) : (fert.collected ? 0.8 : 1.0);
+                mesh.scale.set(popScale, popScale, popScale);
+                mesh.rotation.y += 0.025;
+            }
+        }
+
+        // 5. 更新 3D 水果刀（未踩到且無透視鏡則 100% 隱形）
+        for (const item of knife3DMeshes) {
+            const knife = item.data;
+            const mesh = item.mesh;
+            if (knife.revealAnim > 0) {
+                knife.revealAnim = Math.max(0, knife.revealAnim - 0.03);
+            }
+            const d = Math.hypot(knife.x - px, knife.y - py);
+            const showKnife = knife.triggered || isMapReveal || (isGlasses && d <= 4.5);
+            mesh.visible = showKnife;
+            if (showKnife) {
+                const popScale = knife.revealAnim > 0 ? (1 + Math.sin(knife.revealAnim * Math.PI) * 0.6) : 1.0;
+                mesh.scale.set(popScale, popScale, popScale);
+                mesh.rotation.y += 0.035;
+            }
+        }
+
+        // 6. 將 levelData.sonarWaves / slashEffects / particles 同步轉為 3D 動態物件
+        while (levelData.sonarWaves.length > 0) {
+            const w = levelData.sonarWaves.pop();
+            const wp = gridToWorld(w.x - 0.5, w.y - 0.5, size);
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(0.12, 0.2, 24),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(wp.x, 0.05, wp.z);
+            boardGroup.add(ring);
+            sonar3DRings.push({ mesh: ring, life: 1.0 });
+        }
+
+        for (let i = sonar3DRings.length - 1; i >= 0; i--) {
+            const sr = sonar3DRings[i];
+            sr.life -= 0.038;
+            if (sr.life <= 0) {
+                boardGroup.remove(sr.mesh);
+                sonar3DRings.splice(i, 1);
+                continue;
+            }
+            const sc = 1 + (1 - sr.life) * 4.2;
+            sr.mesh.scale.set(sc, sc, 1);
+            sr.mesh.material.opacity = sr.life * 0.85;
+        }
+
+        while (levelData.slashEffects.length > 0) {
+            const s = levelData.slashEffects.pop();
+            const wp = gridToWorld(s.x, s.y, size);
+            const xGroup = new THREE.Group();
+            const barMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 1.0 });
+            const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.08), barMat);
+            b1.rotation.y = Math.PI / 4;
+            const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.08), barMat);
+            b2.rotation.y = -Math.PI / 4;
+            xGroup.add(b1, b2);
+            xGroup.position.set(wp.x, 0.45, wp.z);
+            boardGroup.add(xGroup);
+            slash3DMeshes.push({ mesh: xGroup, mat: barMat, life: 1.0 });
+        }
+
+        for (let i = slash3DMeshes.length - 1; i >= 0; i--) {
+            const sm = slash3DMeshes[i];
+            sm.life -= 0.045;
+            if (sm.life <= 0) {
+                boardGroup.remove(sm.mesh);
+                slash3DMeshes.splice(i, 1);
+                continue;
+            }
+            sm.mat.opacity = sm.life;
+            sm.mesh.position.y += 0.015;
+        }
+
+        while (levelData.particles.length > 0) {
+            const p = levelData.particles.pop();
+            const wp = gridToWorld(p.x - 0.5, p.y - 0.5, size);
+            const pMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.08, 0.08, 0.08),
+                new THREE.MeshBasicMaterial({ color: new THREE.Color(p.color), transparent: true, opacity: 1.0 })
+            );
+            pMesh.position.set(wp.x, 0.35, wp.z);
+            boardGroup.add(pMesh);
+            particle3DMeshes.push({
+                mesh: pMesh,
+                vx: p.vx * 1.4,
+                vy: 0.04 + Math.random() * 0.06,
+                vz: p.vy * 1.4,
+                life: 1.0,
+                decay: p.decay
+            });
+        }
+
+        for (let i = particle3DMeshes.length - 1; i >= 0; i--) {
+            const pm = particle3DMeshes[i];
+            pm.mesh.position.x += pm.vx;
+            pm.mesh.position.y += pm.vy;
+            pm.mesh.position.z += pm.vz;
+            pm.vy -= 0.003;
+            pm.life -= pm.decay;
+            if (pm.life <= 0) {
+                boardGroup.remove(pm.mesh);
+                particle3DMeshes.splice(i, 1);
+                continue;
+            }
+            pm.mesh.scale.setScalar(Math.max(0.01, pm.life));
+            pm.mesh.material.opacity = pm.life;
+        }
+
+        // 7. 平滑更新 3D 相機軌道位置（過關揭曉時自動拉遠俯瞰全圖）
+        const desiredTarget = isMapReveal
+            ? new THREE.Vector3(0, 0, 0)
+            : new THREE.Vector3(worldPlayer.x, 0.15, worldPlayer.z);
+        const desiredDist = isMapReveal
+            ? Math.max(11.5, size * 1.24)
+            : 7.6;
+
+        currentCamTarget.lerp(desiredTarget, 0.12);
+        currentCamDist += (desiredDist - currentCamDist) * 0.12;
+
+        const horizDist = currentCamDist * Math.sin(camPitch);
+        const vertDist = currentCamDist * Math.cos(camPitch);
+        camera.position.set(
+            currentCamTarget.x + Math.sin(camYaw) * horizDist,
+            currentCamTarget.y + vertDist,
+            currentCamTarget.z + Math.cos(camYaw) * horizDist
+        );
+        camera.lookAt(currentCamTarget);
+
+        renderer.render(scene, camera);
+
+        // 8. 透明 2D HUD 畫布渲染飄字（將 3D 座標精準投影至螢幕）
+        hudCtx.clearRect(0, 0, hudSize, hudSize);
+        for (let i = levelData.floatingTexts.length - 1; i >= 0; i--) {
+            const ft = levelData.floatingTexts[i];
+            ft.y -= 0.022;
+            ft.life -= ft.decay;
+            if (ft.life <= 0) {
+                levelData.floatingTexts.splice(i, 1);
+                continue;
+            }
+
+            const wp = gridToWorld(ft.x - 0.5, ft.y - 0.5, size);
+            const proj = new THREE.Vector3(wp.x, 0.75 + (1 - ft.life) * 0.9, wp.z);
+            proj.project(camera);
+
+            const screenX = (proj.x * 0.5 + 0.5) * hudSize;
+            const screenY = (-proj.y * 0.5 + 0.5) * hudSize;
+
+            hudCtx.save();
+            hudCtx.globalAlpha = Math.min(1, ft.life * 1.4);
+            hudCtx.font = 'bold 14px "Noto Sans TC", sans-serif';
+            hudCtx.textAlign = 'center';
+            hudCtx.fillStyle = '#020617';
+            hudCtx.fillText(ft.text, screenX + 1, screenY + 1);
+            hudCtx.fillStyle = ft.color;
+            hudCtx.fillText(ft.text, screenX, screenY);
+            hudCtx.restore();
+        }
+
+        if (now % 200 < 20) {
+            updateHUD();
+        }
+
+        animationFrameId = requestAnimationFrame(renderLoop);
+    }
+
+    // -------------------- 13. 鍵盤與按鈕事件綁定 --------------------
+    window.addEventListener('keydown', (e) => {
+        const key = e.key.toLowerCase();
+
+        if (gameState === 'START') {
+            if (key === 'enter' || key === ' ') {
+                e.preventDefault();
+                startGame();
+            }
+            return;
+        }
+
+        if (gameState === 'MAP_REVEAL') {
+            if (key === 'enter' || key === ' ') {
+                e.preventDefault();
+                openVictoryOverlay();
+            }
+            return;
+        }
+
+        if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+            e.preventDefault();
+        }
+
+        if (key === 'arrowup' || key === 'w') movePlayer(0, -1);
+        else if (key === 'arrowdown' || key === 's') movePlayer(0, 1);
+        else if (key === 'arrowleft' || key === 'a') movePlayer(-1, 0);
+        else if (key === 'arrowright' || key === 'd') movePlayer(1, 0);
+        else if (key === '1' || key === ' ') useItem('glasses');
+        else if (key === '2') useItem('shield');
+        else if (key === '3') useItem('spray');
+        else if (key === '4') useItem('compass');
+    });
+
+    function bindDpadButton(btnId, dx, dy) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        let holdTimer = null;
+        let repeatInterval = null;
+
+        const startMove = (e) => {
+            e.preventDefault();
+            btn.classList.add('active-key');
+            movePlayer(dx, dy);
+
+            clearTimeout(holdTimer);
+            clearInterval(repeatInterval);
+            holdTimer = setTimeout(() => {
+                repeatInterval = setInterval(() => {
+                    movePlayer(dx, dy);
+                }, 130);
+            }, 220);
+        };
+
+        const stopMove = () => {
+            btn.classList.remove('active-key');
+            clearTimeout(holdTimer);
+            clearInterval(repeatInterval);
+        };
+
+        btn.addEventListener('touchstart', startMove, { passive: false });
+        btn.addEventListener('touchend', stopMove);
+        btn.addEventListener('touchcancel', stopMove);
+        btn.addEventListener('mousedown', startMove);
+        btn.addEventListener('mouseup', stopMove);
+        btn.addEventListener('mouseleave', stopMove);
+    }
+
+    bindDpadButton('dpadUp', 0, -1);
+    bindDpadButton('dpadDown', 0, 1);
+    bindDpadButton('dpadLeft', -1, 0);
+    bindDpadButton('dpadRight', 1, 0);
+
+    document.getElementById('startBtn').addEventListener('click', startGame);
+
+    document.getElementById('continueToVictoryBtn').addEventListener('click', openVictoryOverlay);
+
+    document.getElementById('introShopBtn').addEventListener('click', () => {
+        openShop('items');
+    });
+
+    document.getElementById('shopBtn').addEventListener('click', () => {
+        openShop('items');
+    });
+
+    document.getElementById('victoryShopBtn').addEventListener('click', () => {
+        openShop('skins');
+    });
+
+    document.getElementById('closeShopBtn').addEventListener('click', closeShop);
+    document.getElementById('closeShopBottomBtn').addEventListener('click', closeShop);
+
+    document.getElementById('tabItems').addEventListener('click', () => {
+        currentShopTab = 'items';
+        renderShopContent();
+    });
+
+    document.getElementById('tabSkins').addEventListener('click', () => {
+        currentShopTab = 'skins';
+        renderShopContent();
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+        if (gameState === 'START') {
+            startGame();
+            return;
+        }
+        gameState = 'PLAYING';
+        isPaused = false;
+        initLevel(currentLevel);
+        startTimer();
+        showToast('🔄 已重新生成本關暗夜迷宮！');
+    });
+
+    document.getElementById('nextLevelBtn').addEventListener('click', () => {
+        const victoryOverlay = document.getElementById('victoryOverlay');
+        victoryOverlay.style.display = 'none';
+        victoryOverlay.classList.add('overlay-hidden');
+        gameState = 'PLAYING';
+        isPaused = false;
+        initLevel(currentLevel + 1);
+        startTimer();
+        showToast(`🚀 進入第 ${currentLevel} 關！迷宮範圍擴大！`);
+    });
+
+    document.getElementById('muteBtn').addEventListener('click', (e) => {
+        const isMuted = sound.toggleMute();
+        e.currentTarget.textContent = isMuted ? '🔇' : '🔊';
+        showToast(isMuted ? '🔇 音效已靜音' : '🔊 音效已開啟');
+    });
+
+    // -------------------- 14. 初始載入準備 --------------------
+    loadSaveData();
+    resizeCanvas();
+    initLevel(1);
+    if (document.readyState === 'complete') {
+        animationFrameId = requestAnimationFrame(renderLoop);
+    } else {
+        window.addEventListener('load', () => {
+            animationFrameId = requestAnimationFrame(renderLoop);
+        });
+    }
+});
+</script>
+</body>
+</html>
